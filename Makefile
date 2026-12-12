@@ -89,39 +89,18 @@ ZIP := $(DISKDIR)/strykers-run-c64.zip
 zip: disk tools/make_zip.py tools/dist_run.sh README.md
 	$(PYTHON) -I tools/make_zip.py $(DISKDIR) $(ZIP)
 
-# Release builds are isolated from normal builds.
-RELEASE_VERSION ?= $(shell git describe --tags --always 2>/dev/null)
-RELEASE_BUILD := build/release-build
-RELEASE_DIR := build/release
-export TAG RELEASE_VERSION
-NOTES = awk -v t="$$TAG" '$$0 == "\#\# " t || $$0 == "\#\# [" t "]" {p=1; next} /^\#\# /{p=0} p' CHANGELOG.md
-
-release:
-	@status=$$(git status --porcelain --untracked-files=normal) || exit 1; \
-	  test -z "$$status" || { echo "release: uncommitted changes - commit first" >&2; exit 1; }
-	@printf '%s\n' "$$RELEASE_VERSION" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$$' || { echo "release: invalid version" >&2; exit 1; }
-	$(MAKE) -B B=$(RELEASE_BUILD) zip
-	@mkdir -p $(RELEASE_DIR)
-	@printf '%s\n' "Stryker's Run C64 $$RELEASE_VERSION" "commit $$(git rev-parse HEAD)" "built $$(date -u +%Y-%m-%dT%H:%MZ)" > $(RELEASE_DIR)/VERSION.txt
-	@cp $(RELEASE_BUILD)/strykers-run-c64.zip "$(RELEASE_DIR)/strykers-run-c64-$$RELEASE_VERSION.zip"
-	@zip -j -X -q "$(RELEASE_DIR)/strykers-run-c64-$$RELEASE_VERSION.zip" $(RELEASE_DIR)/VERSION.txt
-	@cd $(RELEASE_DIR) && sha256sum "strykers-run-c64-$$RELEASE_VERSION.zip" > SHA256SUMS
-	@ls -l "$(RELEASE_DIR)/strykers-run-c64-$$RELEASE_VERSION.zip" $(RELEASE_DIR)/SHA256SUMS
-
-publish:
-	@printf '%s\n' "$$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$$' || { echo "publish: TAG=vX.Y.Z[-suffix] required" >&2; exit 1; }
-	@status=$$(git status --porcelain --untracked-files=normal) || exit 1; \
-	  test -z "$$status" || { echo "publish: uncommitted changes - commit first" >&2; exit 1; }
-	@! git rev-parse -q --verify "refs/tags/$$TAG" >/dev/null || { echo "publish: tag $$TAG already exists" >&2; exit 1; }
-	@$(NOTES) | grep -q '[^[:space:]]' || { echo "publish: no release notes for $$TAG in CHANGELOG.md" >&2; exit 1; }
-	@if [ -n "$(DRY)" ]; then \
-	  echo "would: build release, tag $$TAG, push to origin, and create GitHub release"; \
-	  echo "---- release notes ----"; $(NOTES); \
-	else \
-	  $(MAKE) release RELEASE_VERSION="$$TAG" && $(NOTES) > $(RELEASE_DIR)/NOTES.md && \
-	  git tag "$$TAG" && git push origin "$$TAG" && \
-	  gh release create "$$TAG" "$(RELEASE_DIR)/strykers-run-c64-$$TAG.zip" $(RELEASE_DIR)/SHA256SUMS --title "$$TAG" --notes-file $(RELEASE_DIR)/NOTES.md $$(case "$$TAG" in *-*) echo --prerelease;; esac); \
-	fi
+# --- Releases: the shared rules in rad-tools/release.mk (make release, make publish TAG=vX.Y.Z; see its header) ---
+# release builds are isolated from normal builds
+RELEASE_NAME      := Stryker's Run C64
+RELEASE_BUILD     := build/release-build
+RELEASE_ZIPS       = $(RELEASE_BUILD)/strykers-run-c64.zip
+RELEASE_BUILD_CMD  = $(MAKE) -B B=$(RELEASE_BUILD) zip
+RAD_TOOLS ?= ../../tools/rad-tools
+-include $(RAD_TOOLS)/release.mk
+ifeq ($(wildcard $(RAD_TOOLS)/release.mk),)
+release publish:
+	@echo "$@: needs the rad-tools folder next to the ports' folder (or RAD_TOOLS=/path/to/rad-tools)" >&2; exit 1
+endif
 
 clean:
 	rm -rf build
