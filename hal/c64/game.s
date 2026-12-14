@@ -175,6 +175,11 @@ start:
         bcs :+
         lda #8
 :       sta device
+        ldx #31             ; the KERNAL's vectors as the machine had them: a cartridge may have put its own disc routines
+:       lda $0314,x         ; there (the Kung Fu Flash does), and the loader must not put the standard ones back
+        sta vector_save,x
+        dex
+        bpl :-
         lda #$7f
         sta $dc0d
         sta $dd0d

@@ -10,7 +10,6 @@ SETLFS = $ffba
 SETNAM = $ffbd
 LOAD   = $ffd5
 IOINIT = $ff84
-RESTOR = $ff8a
 
 .segment "BSS"
 section:  .res 1            ; the one in memory, $ff none
@@ -19,6 +18,9 @@ saved_d01a: .res 1
 diff:     .res 2
 name_lo:  .res 1
 name_hi:  .res 1
+lerr:     .res 1
+vector_save: .res 32       ; $0314-$0333 as the program found them
+lmark:    .res 1
 
 .segment "CODE"
 
@@ -289,7 +291,37 @@ FILLS = 4
         sta $d011
         lda #$37
         sta $01
+        lda $dc0f
+        and #$7f                ; writing the clock, not its alarm
+        sta $dc0f
+        lda #0                  ; the time-of-day clock from zero (writing the tenths starts it); the picture stays up
+        sta $dc0b               ; for HOLD_SECONDS at least, however quickly the file came
+        sta $dc0a
+        sta $dc09
+        sta $dc08
         rts
+.endproc
+
+; the picture stays on the screen a few seconds, even if the file came at once (a cartridge's disc, a fast drive)
+HOLD_SECONDS = 3
+
+.proc hold_picture
+        lda #8                  ; (should the clock not run: about eight seconds is the longest wait)
+        sta lz_n
+        ldy #0
+        ldx #0
+@wait:  lda $dc0a
+        bne @done               ; a minute has gone
+        lda $dc09
+        cmp #HOLD_SECONDS
+        bcs @done
+        dex
+        bne @wait
+        dey
+        bne @wait
+        dec lz_n
+        bne @wait
+@done:  rts
 .endproc
 
 ; X/Y = a two letter file name: carry set if it could not be read
@@ -308,9 +340,30 @@ FILLS = 4
         jmp LOAD
 .endproc
 
-.proc retry_wait                ; a red border: it could not be read
-        lda #2
+; A = the KERNAL's error (4 file not found, 5 device not present, ...), X = the colour that says which load it was (red:
+; the picture's file, yellow: the file asked for). The border shows the colour for a long moment, then flashes white as
+; many times as the error's number, then goes on to try again: something to read off a real machine's screen.
+.proc retry_wait
+        sta lerr
+        stx lmark
+        stx $d020
+        jsr pause
+        lda lerr
+        beq @done
+@flash: lda #1
         sta $d020
+        jsr pause
+        lda lmark
+        sta $d020
+        jsr pause
+        dec lerr
+        bne @flash
+@done:  jsr pause
+        jsr pause
+        rts
+.endproc
+
+.proc pause                     ; about a third of a second
         ldx #0
         ldy #0
 :       dex
@@ -333,7 +386,11 @@ FILLS = 4
 retry:  lda #$37                ; KERNAL, BASIC and I/O
         sta $01
         jsr IOINIT
-        jsr RESTOR
+        ldx #31                 ; (not RESTOR: that puts the standard vectors back, and with them the standard
+:       lda vector_save,x       ; LOAD, which a cartridge with its own disc emulation has replaced)
+        sta $0314,x
+        dex
+        bpl :-
         lda #0
         sta $d020
         jsr SETMSG              ; say nothing: there is no screen to say it on
@@ -346,6 +403,7 @@ retry:  lda #$37                ; KERNAL, BASIC and I/O
         ldy #>picture_name
         jsr load_one
         bcc :+
+        ldx #2                  ; red: it was the picture's file
         jsr retry_wait
         jmp retry
 :       jsr draw_picture
@@ -353,9 +411,11 @@ again:  ldx #<name
         ldy #>name
         jsr load_one
         bcc loaded
+        ldx #7                  ; yellow: the file asked for
         jsr retry_wait
         jmp again
-loaded: sei
+loaded: jsr hold_picture
+        sei
         lda #$35
         sta $01
         jsr sound_reset         ; (loading leaves the SID as it likes)
