@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bbcdata as B  # noqa: E402
+import soundmap  # noqa: E402
 
 TAG = 'step1-byte-identical-rebuild'
 # BBC physical colour -> C64
@@ -110,7 +111,7 @@ def data():
 
 def pitch_table():
     """SID frequencies (PAL) for the BBC's pitches 192-239, its highest whole octave: 48 steps an octave, 53 middle C."""
-    return [round(261.626 * 2 ** ((p - 53) / 48) * 16777216 / 985248) for p in range(192, 240)]
+    return [soundmap.sid_reg(soundmap.bbc_pitch_hz(p), soundmap.CLOCK_PAL) for p in range(192, 240)]      # (rad-tools common/soundmap.py)
 
 
 def asm(label, values):

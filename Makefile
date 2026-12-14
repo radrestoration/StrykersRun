@@ -2,6 +2,8 @@
 # kieranhj/strykers-run, checked out beside this directory (UPSTREAM).
 -include tools.cfg
 tilde = $(patsubst ~%,$(HOME)%,$(1))
+RAD_TOOLS ?= $(firstword $(wildcard ../tools/rad-tools ../../tools/rad-tools ../../../tools/rad-tools ../rad-tools))
+override RAD_TOOLS := $(call tilde,$(RAD_TOOLS))
 ifneq ($(strip $(CC65_HOME)),)
 CC65_HOME := $(call tilde,$(CC65_HOME))
 export CC65_HOME
@@ -40,8 +42,7 @@ help:
 	@echo "make disk         build/disk/strykers.d64: Redux, the released disk (make gives the original locally)"
 	@echo "make sizes        what the packed data takes"
 	@echo "make zip          build/c64/strykers-run-c64.zip: the disk image, the PRG, a VICE run script and README.md"
-	@echo "make release      build a versioned zip and SHA256SUMS from a clean committed tree"
-	@echo "make publish TAG=v1.0.0 [DRY=1]  create and publish a GitHub release"
+	@printf '%b\n' "$(RELEASE_HELP)"
 	@echo "make clean        remove build/"
 
 $(GEN)/world_data.s: tools/pack.py tools/bbcdata.py $(wildcard $(UPSTREAM)/src/*.6502)
@@ -95,11 +96,10 @@ RELEASE_NAME      := Stryker's Run C64
 RELEASE_BUILD     := build/release-build
 RELEASE_ZIPS       = $(RELEASE_BUILD)/strykers-run-c64.zip
 RELEASE_BUILD_CMD  = $(MAKE) -B B=$(RELEASE_BUILD) zip
-RAD_TOOLS ?= ../../tools/rad-tools
--include $(RAD_TOOLS)/release.mk
-ifeq ($(wildcard $(RAD_TOOLS)/release.mk),)
-release publish:
-	@echo "$@: needs the rad-tools folder next to the ports' folder (or RAD_TOOLS=/path/to/rad-tools)" >&2; exit 1
+-include $(RAD_TOOLS)/mk/port.mk
+ifndef RAD_PORT_MK
+release publish check-release:
+	@echo "$@: needs rad-tools (RAD_TOOLS=/path/to/rad-tools in tools.cfg, or a tools/rad-tools folder beside the ports)" >&2; exit 1
 endif
 
 clean:
