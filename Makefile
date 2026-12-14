@@ -13,7 +13,6 @@ endif
 CA65       ?= ca65
 LD65       ?= ld65
 PYTHON     ?= python3
-C1541      ?= c1541
 override CA65 := $(call tilde,$(CA65))
 override LD65 := $(call tilde,$(LD65))
 UPSTREAM   ?= ../strykers-run
@@ -63,8 +62,8 @@ $(B)/game.prg: $(B)/game.o hal/c64/c64.cfg
 
 # the program, the scenery's section files it loads as it goes, and the title screen's (made by the link)
 $(B)/strykers.d64: $(B)/game.prg $(GEN)/p0
-	$(C1541) -format "strykers run,01" d64 $@ -write $(B)/game.prg strykers \
-	  $(foreach s,0 1 2 3,-write $(GEN)/s$(s) s$(s)) -write $(B)/game.prg.title $(if $(REDUX),r0,t0) -write $(GEN)/p0 p0 >/dev/null
+	$(RAD_D64) $@ "strykers run,01" $(B)/game.prg strykers \
+	  $(foreach s,0 1 2 3,$(GEN)/s$(s) s$(s)) $(B)/game.prg.title $(if $(REDUX),r0,t0) $(GEN)/p0 p0
 
 # Redux (the gameplay variations): the same source with REDUX=1, in its own directory (its own program on the disk)
 REDUXDIR = build/redux
@@ -76,8 +75,8 @@ redux:
 DISKDIR = build/disk
 disk: redux
 	@mkdir -p $(DISKDIR)
-	$(C1541) -format "strykers run,01" d64 $(DISKDIR)/strykers.d64 -write $(REDUXDIR)/game.prg strykers \
-	  $(foreach s,0 1 2 3,-write $(GEN)/s$(s) s$(s)) -write $(REDUXDIR)/game.prg.title r0 -write $(GEN)/p0 p0 >/dev/null
+	$(RAD_D64) $(DISKDIR)/strykers.d64 "strykers run,01" $(REDUXDIR)/game.prg strykers \
+	  $(foreach s,0 1 2 3,$(GEN)/s$(s) s$(s)) $(REDUXDIR)/game.prg.title r0 $(GEN)/p0 p0
 
 sizes: $(GEN)/world_data.s
 	@cat $(GEN)/pack.txt
@@ -101,6 +100,8 @@ ifndef RAD_PORT_MK
 release publish check-release:
 	@echo "$@: needs rad-tools (RAD_TOOLS=/path/to/rad-tools in tools.cfg, or a tools/rad-tools folder beside the ports)" >&2; exit 1
 endif
+# the disk images are written by rad-tools c64/d64.py (the bytes c1541 writes)
+RAD_D64 ?= $(error the disk image needs rad-tools with c64/d64.py (RAD_TOOLS=/path/to/rad-tools in tools.cfg))
 
 clean:
 	rm -rf build

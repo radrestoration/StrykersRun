@@ -114,7 +114,8 @@ player on foot and aboard, the ground movers, enemy flyers, craft, projectiles, 
 pass, with nothing in the original switched off, score and every sound call included, over runs of up to 30,000 passes with random keys,
 one of them from the start to the headquarters.
 
-You need cc65 (`ca65`, `ld65`), Python 3 (Pillow for the tests), `c1541` (part of VICE), and the BBC source checked
+You need cc65 (`ca65`, `ld65`), Python 3 (Pillow for the tests), [rad-tools](https://github.com/radrestoration/rad-tools)
+(it writes the disk image), and the BBC source checked
 out beside this directory:
 
     git clone https://github.com/kieranhj/strykers-run ../strykers-run
