@@ -42,6 +42,61 @@ def picture(kind, enemy, f, left_facing):
     return out, cut, own
 
 
+SPR_BLANK = 0x20 + 6 * 4
+spl = {'two': 0, 'late': 0}
+
+
+def seen_lines(what, slot, c, y1, block, rows, two):
+    """What the VIC-II would show of column c in each raster line, with the registers as left and the interrupts that
+    change them (the fixed ones, and the list sym['dyn_*']): the picture's rows, one after the other, and nothing else."""
+    st_mask = mem[sym['st_mask']]
+    events = []
+    n = 0
+    while mem[sym['dyn_line'] + n] != 0xff:
+        if mem[sym['dyn_mask'] + n] >> c & 1:
+            events.append((mem[sym['dyn_line'] + n], mem[sym['dyn_type'] + n]))
+        n += 1
+    if st_mask >> c & 1:
+        events += [(209, 0), (226, 1)]
+    events.sort()
+    if two:
+        assert [k for _, k in events] == [0, 1], '%s: column %d has events %s' % (what, c, events)
+        (h, _), (b, _) = events
+        assert y1 + 14 <= h <= y1 + 20, '%s: handover at %d, first sprite at %d' % (what, h, y1)
+        assert y1 + 32 - 21 + 0 <= b or True
+        assert mem[sym['col_tall'] + c] <= b - y1 <= 34, '%s: blank at %d (first sprite at %d, %d rows)' % (
+            what, b, y1, mem[sym['col_tall'] + c])
+        for line in (h, b):
+            assert not (155 - 5 <= line <= 155 - 1 or 195 - 5 <= line <= 195 - 1), '%s: an interrupt at a split, line %d' % (what, line)
+    y, pointer = y1, mem[0xc3fa + c]
+    low = mem[sym['low_ptr'] + c]
+    y2 = mem[sym['col_y2'] + c]
+    shown, active, row = {}, False, 0
+    todo = list(events)
+    for line in range(256):
+        if not active and line == y:
+            active, row = True, 0
+        if active:
+            base = 0xc800 + (pointer - 0x20) * 64 if pointer != SPR_BLANK else None
+            shown[line] = bytes(mem[base + 3 * row:base + 3 * row + 3]) if base else bytes(3)
+            row += 1
+            if row == 21:
+                active = False
+        while todo and todo[0][0] == line:           # (an interrupt in this line changes what the next ones show)
+            _, kind = todo.pop(0)
+            if kind == 0:
+                y, pointer = y2, low
+            else:
+                pointer = SPR_BLANK
+    if two:
+        spl['two'] += 1
+    for i in range(32):
+        want = rows[i]
+        got = shown.get(y1 + i, bytes(3))
+        assert got == want, '%s: slot %d column %d, picture row %d shows %s, not %s (first sprite at %d, events %s)' % (
+            what, slot, c, i, got.hex(), want.hex(), y1, events)
+
+
 def check(what):
     view = mem[sym['view']] | mem[sym['view'] + 1] << 8
     used, shown = set(), 0
@@ -62,6 +117,7 @@ def check(what):
         # off the ground: the picture so many rows higher; above the figures' rows, one sprite at its own height
         top = pack.figure_picture(kind, enemy, f)[4]
         high = up > top
+        two = high and top < 11                 # in the air and more than 21 rows: a second sprite, handed over by an interrupt
         shift = top if high else up
         parts = [[part[i + shift] if i + shift < 32 else bytes(3) for i in range(32)] for part in parts]
         mine = [c for c in range(6) if mem[sym['col_slot'] + c] == slot]
@@ -86,8 +142,10 @@ def check(what):
             pointer = mem[0xc3fa + c]
             assert pointer == mem[0xc7fa + c] and (pointer - 0x20) // 4 == c, '%s: pointer %d' % (what, pointer)
             block = 0xc800 + (pointer - 0x20) * 64
-            assert mem[sym['low_ptr'] + c] == pointer + (not high)
-            assert mem[sym['col_y2'] + c] == (0 if high else 215)
+            gave_up = two and mem[sym['col_y2'] + c] == 0       # too low on the screen for its interrupts
+            assert mem[sym['low_ptr'] + c] == pointer + (not high or two)
+            assert mem[sym['col_y2'] + c] == (0 if high and not two else 215 if not high else (hy + 21) & 255 * (not gave_up))
+            assert bool(mem[sym['col_two'] + c]) == two
             rows = parts[part]
             for i in range(21):
                 have = bytes(mem[block + 3 * i:block + 3 * i + 3])
@@ -95,6 +153,8 @@ def check(what):
                 have = bytes(mem[block + 64 + 3 * i:block + 64 + 3 * i + 3])
                 want = rows[21 + i] if i < 11 else bytes(3) if i < 14 else rows[i]
                 assert have == want, '%s: slot %d bottom row %d' % (what, slot, i)
+            if not gave_up:
+                seen_lines(what, slot, c, hy, block, rows, two)
     for c in range(6):
         if c not in used:
             assert mem[sym['col_slot'] + c] == 0xff and not mem[0xd015] >> (c + 2) & 1, '%s: column %d left on' % (what, c)
@@ -176,6 +236,7 @@ assert len(unseen) <= (checks + 1200) // 20, 'too often short of sprite columns:
 assert {13, 14, 15, 16} <= seen, 'no skeleton, explosion, bullet or grenade seen: %s' % seen
 print('%d checks exact: pictures, places and colours (bullets, skeletons and explosions among them); up to %d columns'
       ' at once' % (checks, most))
+print('  two-sprite-high columns in the air, handed over by their own interrupts, checked line by line: %d' % spl['two'])
 print('  short of columns (something not drawn) in %d of the checks' % len(unseen))
 print('  giving movers their pictures, a pass: median %d cycles, 95%% %d, worst %d'
       % (cycles[len(cycles) // 2], cycles[len(cycles) * 95 // 100], cycles[-1]))

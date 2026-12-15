@@ -151,9 +151,9 @@ shown_screen: .res 1      ; the screen on display now (show_screen: the one want
 .endif
 .endmacro
 
-.import __RODATA_LOAD__, __RODATA_SIZE__, __TABLES_RUN__
-        .assert __RODATA_LOAD__ + __RODATA_SIZE__ <= $7800, lderror, "the program runs into the variables"
-        .assert __RODATA_LOAD__ + __RODATA_SIZE__ + PLAYER_BLOCKS * 64 <= $a800, lderror, "the program file is too long"
+.import __RODATA_LOAD__, __RODATA_SIZE__, __TABLES_RUN__, __XPICS_LOAD__, __XPICS_RUN__, __XPICS_SIZE__, __XPICS2_LOAD__, __XPICS2_RUN__, __XPICS2_SIZE__
+        .assert __RODATA_LOAD__ + __RODATA_SIZE__ <= $7880, lderror, "the program runs into the variables"
+        .assert __RODATA_LOAD__ + __RODATA_SIZE__ + __XPICS_SIZE__ + __XPICS2_SIZE__ + PLAYER_BLOCKS * 64 <= $a800, lderror, "the program file is too long"
         .assert SECTION_BUF + SECTION_SIZE <= __TABLES_RUN__, lderror, "the section buffer runs into the work tables"
 .import __BSS_RUN__, __BSS_SIZE__
         .assert __BSS_RUN__ + __BSS_SIZE__ <= $7e00, lderror, "the variables run into the title screen's"
@@ -361,11 +361,54 @@ copy_sprites:
         dex
         bne @copy
         .assert <(PLAYER_BLOCKS * 64) = 0, error, "whole pages"
+        lda #<__XPICS_LOAD__    ; the pictures kept in the free RAM beside the sprite blocks
+        sta tp
+        lda #>__XPICS_LOAD__
+        sta tp + 1
+        lda #<__XPICS_RUN__
+        sta chp
+        lda #>__XPICS_RUN__
+        sta chp + 1
+        ldx #>__XPICS_SIZE__
+        lda #<__XPICS_SIZE__
+        jsr copy_block
+        lda #<__XPICS2_LOAD__   ; and below the vectors
+        sta tp
+        lda #>__XPICS2_LOAD__
+        sta tp + 1
+        lda #<__XPICS2_RUN__
+        sta chp
+        lda #>__XPICS2_RUN__
+        sta chp + 1
+        ldx #>__XPICS2_SIZE__
+        lda #<__XPICS2_SIZE__
+        jsr copy_block
         lda #$35
         sta $01
         plp
         rts
 
+; X whole pages and A bytes more, from tp to chp
+copy_block:
+        sta hash                ; (a zero page byte: the variables' RAM still holds this file)
+        ldy #0
+        txa
+        beq @rest
+@pg:    lda (tp),y
+        sta (chp),y
+        iny
+        bne @pg
+        inc tp + 1
+        inc chp + 1
+        dex
+        bne @pg
+@rest:  cpy hash
+        beq @done
+        lda (tp),y
+        sta (chp),y
+        iny
+        bne @rest
+@done:  rts
 ; multicolour sprites: 0 and 1 the player, 2-7 the movers. Black and yellow are shared by all
 sprite_init:
         lda #$03
@@ -1127,12 +1170,9 @@ d018_2: .byte $0c, $1c
 .endmacro
 .macro IRQ_NEXT handler, line
         lda #<handler
-        sta $fffe
-        lda #>handler
-        sta $ffff
-        lda #line
-        sta $d012
-        asl $d019
+        ldx #>handler
+        ldy #line
+        jsr arm_next        ; (or an interrupt of sprites.s's list first)
         IRQ_OUT
 .endmacro
 ; wait for the line before `line`, then to its right hand end, and change the character set there
@@ -1152,6 +1192,8 @@ d018_2: .byte $0c, $1c
 ; picture is only 60 lines away
 irq_bottom:
         IRQ_IN
+        lda #0
+        sta top_done
         lda #<irq_top
         sta $fffe
         lda #>irq_top
@@ -1195,6 +1237,7 @@ irq_bottom:
 ; Under the lives digit: sprite 0 back to the player (out of the way when a column draws him)
 irq_top:
         IRQ_IN
+        inc top_done        ; (the list of lines for this frame is now in use)
         .if GP_HUD
         lda d016_now        ; the fine scroll, from the row below the HUD's
         sta $d016
@@ -1220,12 +1263,9 @@ irq_zone1:
         IRQ_IN
         CHARSET_AT SPLIT_1, d018_1
         lda #<irq_hills
-        sta $fffe
-        lda #>irq_hills
-        sta $ffff
-        lda #SKY_LINE
-        sta $d012
-        asl $d019
+        ldx #>irq_hills
+        ldy #SKY_LINE
+        jsr arm_next
         lda pass_busy
         beq :+
 .ifdef AUTOKEYS
@@ -1257,4 +1297,10 @@ irq_blank:
         IRQ_IN
         jsr sprites_blank
         IRQ_NEXT irq_bottom, 250
+; (the second and blank interrupts of the two-sprite-high columns come between these: sprites.s)
+irq_dyn:
+        IRQ_IN
+        jsr dyn_event
+        jsr arm_choose
+        IRQ_OUT
 

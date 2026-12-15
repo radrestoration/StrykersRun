@@ -23,6 +23,8 @@ class Game:
         self.load_section(0)
         if 'load_section' in self.sym:
             self.cpu.traps[self.sym['load_section']] = lambda cpu: self.load_section(cpu.a, count=True)
+        if 'copy_sprites' in self.sym:      # (the player's sprites and the pictures kept in free RAM, as the start does)
+            self.call('copy_sprites')
 
     def load_section(self, k, count=False):
         data = self.sections[k]

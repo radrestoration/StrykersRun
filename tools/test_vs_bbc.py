@@ -35,7 +35,7 @@ bbc = bbcref.Game()
 c64 = Game(sys.argv[1])
 mem, sym = c64.cpu.m, c64.sym
 if os.environ.get('BBC_ZERO'):        # (what the game leaves to chance: the variables' start values)
-    mem[0x7800:0x7e00] = bytes(0x600)
+    mem[sym['__BSS_RUN__']:0x7e00] = bytes(0x7e00 - sym['__BSS_RUN__'])
 c64.call('column_init')
 if 'rules_defaults' in sym:        # (the game rules' defaults, which the game sets at its start)
     c64.call('rules_defaults')

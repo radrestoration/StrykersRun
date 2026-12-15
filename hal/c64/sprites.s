@@ -30,6 +30,7 @@ SPRITE_X   = 24 + 4             ; of a mover's column at the view's left edge
 .segment "ZEROPAGE"
 pic_at: .res 2
 dst:    .res 2
+evmask: .res 1                  ; the columns an interrupt is dealing with, a bit each (column 0 is bit 0)
 
 .segment "BSS"
 col_slot:   .res COLUMNS        ; the mover's slot (0: the player, when he rides), FREE
@@ -43,6 +44,10 @@ col_dy:     .res COLUMNS        ; rows its picture was shifted up by when it was
 col_high:   .res COLUMNS        ; non-zero: one sprite at its own height, its y = col_top - the mover's y
 col_top:    .res COLUMNS
 col_y2:     .res COLUMNS        ; the second sprite's y this frame (0: none)
+col_two:    .res COLUMNS        ; non-zero: in the air, taller than a sprite: two parts, handed over by an interrupt of its own
+col_tall:   .res COLUMNS        ; its rows (those of a two-part picture)
+want_two:   .res 1
+rows_end:   .res 1
 want_high:  .res 1
 want_top:   .res 1
 want_dy:    .res 1
@@ -67,6 +72,7 @@ seen_view:  .res 2
 
 .segment "RODATA"
 bit_of:     .byte 4, 8, 16, 32, 64, 128
+col_bit:    .byte 1, 2, 4, 8, 16, 32
 
 .segment "CODE"
 
@@ -200,7 +206,15 @@ bit_of:     .byte 4, 8, 16, 32, 64, 128
         inc want_high
         sta want_dy             ; made with its first row at the top of the block
 @fits:
-        lda movers_frame,x
+        lda #0                  ; in the air and more than 21 rows: its lower rows are a second sprite, handed over at
+        sta want_two            ; a raster line of its own
+        lda want_high
+        beq :+
+        lda want_top
+        cmp #32 - 21
+        bcs :+
+        inc want_two
+:       lda movers_frame,x
         and #$80
         ora want_pic
         sta want_key
@@ -265,6 +279,7 @@ slots:  ldx sslot               ; most slots are empty: past those quickly
         sta pic_at + 1
         ldy #0
         lda (pic_at),y
+        and #3                  ; (bit 7: a craft's rotor picture, see make_blocks)
         sta pcols
         ldx sslot
         lda slot_has,x
@@ -497,19 +512,56 @@ done:
         ldy #3
         lda (pic_at),y
         sta col_colour,x
-        iny
-        lda (pic_at),y          ; the first row with anything
-        sta row
         ; mirrored, the columns change places
         lda mirrored
-        beq @which
+        beq @pieces
         lda pcols
         clc
         sbc part
         sta part
-@which: lda pic_at
+@pieces:
+        ldy #0
+        lda (pic_at),y
+        bmi @composed
+        jsr piece_rows          ; the picture: its rows (5 bytes of header on) to the feet
+        jmp mb_copied
+        ; a craft with two rotor pictures: its own top rows, then the body, which the two share
+        ; (its header: columns + 128, 3 as any picture's, the first row, how many rows, the body's picture)
+@composed:
+        ldy #6
+        lda (pic_at),y
+        pha
+        ldy #4
+        lda (pic_at),y
         clc
-        adc #5
+        ldy #5
+        adc (pic_at),y
+        sta rows_end
+        lda #7
+        jsr piece_rows_at
+        pla
+        tax
+        lda figure_lo,x
+        sta pic_at
+        lda figure_hi,x
+        sta pic_at + 1
+        jsr piece_rows
+        jmp mb_copied
+
+; pic_at = a picture, with 5 bytes of header: its rows to the feet; or, piece_rows_at, the rows from A bytes on, to
+; row rows_end - 1
+piece_rows:
+        lda #32
+        sta rows_end
+        lda #5
+piece_rows_at:
+        ldy #4
+        pha
+        lda (pic_at),y          ; its first row
+        sta row
+        pla
+        clc
+        adc pic_at
         sta pic_at
         bcc :+
         inc pic_at + 1
@@ -521,8 +573,8 @@ done:
         sta pic_at
         bcc @rows
         inc pic_at + 1
-@rows:  ; byte numbers in the block pair: from the picture's first row (never above where it was made to start:
-        ; want_dy is at most that), to the end of row 31
+@rows:  ; byte numbers in the block pair: from the first row (never above where the picture was made to start:
+        ; want_dy is at most that), to the end of the last
         lda row
         sec
         sbc want_dy
@@ -531,7 +583,7 @@ done:
         clc
         adc target
         sta xs
-        lda #32
+        lda rows_end
         sec
         sbc want_dy
         sta target
@@ -550,7 +602,7 @@ done:
         SET16 pl_d1, dst, 1
         SET16 pl_d2, dst, 2
         DRIVE plain_loop, pl_lim, pl_st
-        jmp mb_copied
+        rts
 mb_mirror:
         SET16 mr_s0, pic_at, 0
         SET16 mr_s1, pic_at, 1
@@ -559,6 +611,7 @@ mb_mirror:
         SET16 mr_d1, dst, 1
         SET16 mr_d2, dst, 2
         DRIVE mr_loop, mr_lim, mr_st
+        rts
 mb_copied:
         lda xe                  ; rows 14-20 of the top block again in the bottom one
         cmp #14 * 3 + 1
@@ -582,6 +635,12 @@ mb_show:  ldx column
         sta col_dy,x
         lda want_high
         sta col_high,x
+        lda want_two
+        sta col_two,x
+        lda #32
+        sec
+        sbc want_top
+        sta col_tall,x
         lda want_top
         clc
         adc #TOP_Y + $18
@@ -602,6 +661,9 @@ mb_show:  ldx column
         lda #0
         sta on_mask
         sta msb_mask
+        sta new_n
+        lda #$3f
+        sta new_st              ; the columns the fixed interrupts deal with: all, but those with interrupts of their own
         ldx #COLUMNS - 1
 each:   ldy col_slot,x
         bpl :+
@@ -650,13 +712,15 @@ each:   ldy col_slot,x
         adc #0
         beq @shown
         cmp #1
-        bne off                 ; left of the screen, or far right
+        bne @goff               ; left of the screen, or far right
         lda irq_sx
         cmp #<344
-        bcs off
+        bcs @goff
         lda msb_mask
         ora bit_of,x
         sta msb_mask
+        jmp @shown
+@goff:  jmp off
 @shown: lda on_mask
         ora bit_of,x
         sta on_mask
@@ -674,7 +738,12 @@ each:   ldy col_slot,x
         sbc movers_y,y
         ldy irq_dx
         sta $d005,y
-        lda #0                  ; no second sprite
+        sta y1
+        lda col_two,x
+        beq @one
+        jsr dyn_add             ; the lower rows: a second sprite, and the interrupts that hand over to it
+        jmp @height_done
+@one:   lda #0                  ; no second sprite
         sta col_y2,x
         beq @height_done
 @low:   lda #TOP_Y
@@ -696,7 +765,10 @@ each:   ldy col_slot,x
         sta SCREEN_A + $3fa,x
         sta SCREEN_B + $3fa,x
         ldy col_high,x
-        bne :+                  ; (one sprite: its picture stays)
+        beq @next_block         ; on the ground: the lower block is the next
+        ldy col_two,x
+        beq :+                  ; one sprite: its picture stays
+@next_block:
         adc #1
 :       sta low_ptr,x
         jmp next
@@ -717,7 +789,7 @@ next:   dex
         bne :+                  ; riding (or a skeleton): drawn by the columns instead
         ora #2                  ; the player's lower half
 :       sta $d015
-        rts
+        jmp dyn_install
 .endproc
 
 .segment "BSS"
@@ -725,26 +797,279 @@ irq_sx: .res 2
 irq_dx: .res 2
 
 .segment "CODE"
-; while the first sprites show their rows 12-20: the second ones' Y and pictures
-.proc sprites_second
+; ---- the second sprites. Columns on the ground and the ones that are one sprite high are handed over by the fixed
+; interrupts, all at once (st_mask); a column that is two sprites high in the air is handed over by an interrupt at a
+; raster line of its own, made each frame (dyn_*): while its first sprite shows its rows 14-20 (copies of those the second
+; block has), the second sprite's Y and picture; and, once the second sprite is past the picture's last row and before
+; its rows 14-20, which copy the first's, its picture is blanked.
+.segment "BSS"
+y1:         .res 1              ; the first sprite's y, for dyn_add
+ev_l:       .res 1
+ev_k:       .res 1
+pl:         .res 1
+ph:         .res 1
+new_n:      .res 1              ; the interrupts being made for the next frame: how many, and each one's line,
+new_st:     .res 1              ; kind (0 second sprites, 1 blanks) and columns
+nl:         .res 9
+nt:         .res 9
+nm:         .res 9
+dyn_i:      .res 1              ; the interrupts of this frame: the next one,
+st_mask:    .res 1              ; the fixed interrupts' columns,
+dyn_line:   .res 9              ; lines (ended by $ff),
+dyn_type:   .res 9
+dyn_mask:   .res 9
+top_done:   .res 1              ; the top interrupt has come: it is too late to change this frame's list
+pend_line:  .res 1              ; the next fixed interrupt, while one of these may come first
+pend_lo:    .res 1
+pend_hi:    .res 1
+
+; the lines the character set splits use (they wait for the line before theirs): no interrupt of ours may come there
+LAST_LINE = 245                 ; no interrupt of ours after this: the bottom one is at 250
+G1_LO = SPLIT_1 - 5
+G1_HI = SPLIT_1 - 1
+G2_LO = SPLIT_2 - 5
+G2_HI = SPLIT_2 - 1
+
+.segment "CODE"
+; the first line from pl to ph that is not at a split (the last, if all are)
+.proc pick
+        lda pl
+@t:     cmp #G1_LO
+        bcc @ok
+        cmp #G1_HI + 1
+        bcc @bad
+        cmp #G2_LO
+        bcc @ok
+        cmp #G2_HI + 1
+        bcs @ok
+@bad:   cmp ph
+        bcs @ok
+        clc
+        adc #1
+        jmp @t
+@ok:    rts
+.endproc
+
+; A = line, Y = kind, X = the column: add it, or the column to the one at that line
+.proc ev_add
+        sta ev_l
+        sty ev_k
+        ldy new_n
+@find:  dey
+        bmi @new
+        lda nl,y
+        cmp ev_l
+        bne @find
+        lda nt,y
+        cmp ev_k
+        bne @find
+        lda nm,y
+        ora col_bit,x
+        sta nm,y
+        rts
+@new:   ldy new_n
+        cpy #8
+        bcs @full
+        lda ev_l
+        sta nl,y
+        lda ev_k
+        sta nt,y
+        lda col_bit,x
+        sta nm,y
+        inc new_n
+@full:  rts
+.endproc
+
+; X = a column that is two sprites high, y1 = its first sprite's y
+.proc dyn_add
+        lda #0
+        sta col_y2,x
+        lda y1
+        clc
+        adc #21
+        bcs @none               ; (too low on the screen)
+        sta @y2 + 1
+        lda y1
+        clc
+        adc #14                 ; the handover: while the first sprite shows its rows 14-20
+        sta pl
+        adc #6
+        sta ph
+        jsr pick
+        cmp #LAST_LINE
+        bcs @none
+        ldy #0
+        jsr ev_add
+        lda y1                  ; the blank: after the second sprite's last row and before its rows 14-20
+        clc
+        adc col_tall,x
+        bcs @none
+        sta pl
+        lda y1
+        clc
+        adc #34
+        bcs @none
+        sta ph
+        jsr pick
+        cmp #LAST_LINE
+        bcs @none
+        ldy #1
+        jsr ev_add
+@y2:    lda #0
+        sta col_y2,x
+        lda col_bit,x
+        eor #$ff
+        and new_st
+        sta new_st
+@none:  rts
+.endproc
+
+; the lists made for the next frame, sorted by line, become this frame's (too late for it if the top interrupt has been)
+.proc dyn_install
+        ldx #1                  ; insertion sort: each entry goes before those with later lines
+@next:  cpx new_n
+        bcs @sorted
+        lda nl,x
+        sta ev_l
+        lda nt,x
+        sta ev_k
+        lda nm,x
+        sta pl
+        txa
+        tay
+@back:  dey
+        bmi @put
+        lda nl,y
+        cmp ev_l
+        bcc @put
+        sta nl + 1,y
+        lda nt,y
+        sta nt + 1,y
+        lda nm,y
+        sta nm + 1,y
+        jmp @back
+@put:   iny
+        lda ev_l
+        sta nl,y
+        lda ev_k
+        sta nt,y
+        lda pl
+        sta nm,y
+        inx
+        jmp @next
+@sorted:
+        php
+        sei
+        lda top_done
+        beq @fresh
+        lda #0                  ; this frame's lines are mostly gone: none of the new ones
+        sta new_n
+@fresh: ldx #0
+@copy:  cpx new_n
+        bcs @end
+        lda nl,x
+        sta dyn_line,x
+        lda nt,x
+        sta dyn_type,x
+        lda nm,x
+        sta dyn_mask,x
+        inx
+        bne @copy
+@end:   lda #$ff
+        sta dyn_line,x
+        lda #0
+        sta dyn_i
+        lda new_st
+        sta st_mask
+        plp
+        rts
+.endproc
+
+; the next interrupt is the earlier of the next of these and the fixed one at pend_line (which it remembers)
+; A = its vector's low byte, X = the high, Y = its line
+arm_next:
+        sta pend_lo
+        stx pend_hi
+        sty pend_line
+arm_choose:
+@look:  ldx dyn_i
+        lda dyn_line,x
+        sec
+        sbc $d012               ; too near, or past: not this frame
+        bcc @skip
+        cmp #3
+        bcs @far
+@skip:  cpx #8
+        bcs @far
+        inc dyn_i
+        bne @look
+@far:   lda dyn_line,x
+        cmp pend_line
+        bcs @fixed
+        sta $d012
+        lda #<irq_dyn
+        sta $fffe
+        lda #>irq_dyn
+        sta $ffff
+        asl $d019
+        rts
+@fixed: lda pend_line
+        sta $d012
+        lda pend_lo
+        sta $fffe
+        lda pend_hi
+        sta $ffff
+        asl $d019
+        rts
+
+; the second sprites of the columns in evmask: Y and picture
+second_body:
         .repeat 6, I
+        lsr evmask
+        bcc :+
         lda col_y2 + I
         sta $d005 + 2 * I
-        .endrepeat
-        .repeat 6, I
         lda low_ptr + I
         sta SCREEN_A + $3fa + I
         sta SCREEN_B + $3fa + I
+        :
         .endrepeat
         rts
+
+; those columns blanked
+blank_body:
+        lda #SPR_BLANK
+        .repeat 6, I
+        lsr evmask
+        bcc :+
+        sta SCREEN_A + $3fa + I
+        sta SCREEN_B + $3fa + I
+        :
+        .endrepeat
+        rts
+
+; while the first sprites show their rows 14-20: the second ones' Y and pictures (the fixed interrupt)
+.proc sprites_second
+        lda st_mask
+        sta evmask
+        jmp second_body
 .endproc
 
 ; after row 10 of the second sprites: nothing more
 .proc sprites_blank
-        lda #SPR_BLANK
-        .repeat 6, I
-        sta SCREEN_A + $3fa + I
-        sta SCREEN_B + $3fa + I
-        .endrepeat
-        rts
+        lda st_mask
+        sta evmask
+        jmp blank_body
+.endproc
+
+; an interrupt of the dynamic list (see arm_choose)
+.proc dyn_event
+        ldx dyn_i
+        lda dyn_mask,x
+        sta evmask
+        lda dyn_type,x
+        inc dyn_i
+        cmp #1
+        bcs blank_body          ; (kind 1)
+        jmp second_body
 .endproc

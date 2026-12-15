@@ -401,11 +401,6 @@ def figure_picture(mover_type, enemy, frame):
     own = sprite_own(mover_type, enemy, px)
     if mover_type in (15, 16, 17, 18, 27):              # what flies: red on the C64's brown hills is lost
         px = {k: 7 if c == 2 else c for k, c in px.items()}
-    # one sprite high in the sky has 21 rows: a taller craft loses rows evenly spread (the tank stays on the ground)
-    tall = max(y for _, y in px) + 1
-    if mover_type in CRAFT_TYPES and mover_type != TANK and tall > 21:
-        kept = {round(i * (tall - 1) / 20): i for i in range(21)}
-        px = {(x, kept[y]): c for (x, y), c in px.items() if y in kept}
     top = 31 - max(y for _, y in px)
     assert top >= 0
     rows = []
@@ -465,22 +460,63 @@ def figures():
     """The movers' pictures. -> asm lines, bytes used.
     A picture: columns, pixels from the mover's left facing right, the same facing left (both signed), colour,
     first row, then the rows."""
-    pictures, first = [], [255] * 56
+    pictures, first, bodies = [], [255] * 56, []
     for mover_type, enemy in level_kinds():
         first[mover_type * 2 + enemy] = len(pictures)
+        made = []
         for frame in figure_frames(mover_type):
             # only what the player rides is ever seen wrecked: an enemy flyer goes straight to an explosion
             if enemy and picture_mode(mover_type) == 3 and frame == figure_frames(mover_type)[2]:
                 frame = 0
-            columns, width, cut, own, top, rows = figure_picture(mover_type, enemy, frame)
-            pictures.append(bytes([columns, cut & 255, (width - cut - 12 * columns) & 255, own, top]) + b''.join(rows))
+            made.append(figure_picture(mover_type, enemy, frame))
+        # a craft's two rotor pictures differ only in their top rows: the rest (the body) is kept once, and each of the two
+        # is its own top rows and the number of the body's picture
+        body = None
+        if picture_mode(mover_type) == 3 and len(made) == 3:
+            (c0, w0, cut0, own0, top0, rows0), (c1, w1, cut1, own1, top1, rows1) = made[0], made[1]
+            same = 0
+            if (c0, cut0, w0 - cut0, own0, top0) == (c1, cut1, w1 - cut1, own1, top1) and len(rows0) == len(rows1):
+                while same < len(rows0) and rows0[-1 - same] == rows1[-1 - same]:
+                    same += 1
+            if 8 <= same < len(rows0):
+                body = bytes([c0, cut0 & 255, (w0 - cut0 - 12 * c0) & 255, own0, 32 - same]) + b''.join(rows0[len(rows0) - same:])
+                if body not in bodies:
+                    bodies.append(body)
+                split = len(rows0) - same
+        for k, (columns, width, cut, own, top, rows) in enumerate(made):
+            head = bytes([columns, cut & 255, (width - cut - 12 * columns) & 255, own, top])
+            if body is not None and (k < 2 or made[k] == made[0]):     # (an enemy's wreck is its first picture)
+                pictures.append((bytes([columns | 128]) + head[1:] + bytes([split]), bodies.index(body), b''.join(rows[:split])))
+            else:
+                pictures.append(head + b''.join(rows))
+    ordinary = len(pictures)
+    pictures = [p if isinstance(p, bytes) else p[0] + bytes([ordinary + p[1]]) + p[2] for p in pictures] + bodies
     out = asm_bytes('figure_first', bytes(first))
     labels = [pictures.index(p) for p in pictures]      # a picture that comes again is stored once
     out += ['figure_lo: .byte ' + ','.join('<figure%d' % i for i in labels),
             'figure_hi: .byte ' + ','.join('>figure%d' % i for i in labels)]
-    for i in sorted(set(labels)):
-        out += asm_bytes('figure%d' % i, pictures[i])
-    return out, 56 + 2 * len(pictures) + sum(len(pictures[i]) for i in set(labels))
+    # the craft are 28 rows tall, more than a sprite: some of the pictures live in free RAM beside the sprite blocks
+    # (XPICS, copied there at the start), the largest first, as many as fit
+    unique = sorted(set(labels))
+    rooms, where = list(XPICS_SIZES), {}
+    for i in sorted(unique, key=lambda i: -len(pictures[i])):
+        for r in range(len(rooms)):
+            if len(pictures[i]) <= rooms[r]:
+                rooms[r] -= len(pictures[i])
+                where[i] = r
+                break
+    for r, seg in enumerate(('XPICS', 'XPICS2')):
+        out += ['.segment "%s"' % seg]
+        for i in sorted(i for i in where if where[i] == r):
+            out += asm_bytes('figure%d' % i, pictures[i])
+    out += ['.segment "RODATA"']
+    for i in unique:
+        if i not in where:
+            out += asm_bytes('figure%d' % i, pictures[i])
+    return out, 56 + 2 * len(pictures) + sum(len(pictures[i]) for i in unique if i not in where)
+
+
+XPICS_SIZES = (448, 186)        # $ce40-$cfff, which nothing else uses, and $ff40-$fff9, below the vectors
 
 
 def asm_bytes(label, data):
