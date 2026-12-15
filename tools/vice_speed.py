@@ -16,7 +16,7 @@ env = {k: v for k, v in os.environ.items() if k not in ('DISPLAY', 'WAYLAND_DISP
 for machine, model, hz in MACHINES:
   for name, keys in RUNS:
     out = ROOT / 'build' / ('speed-%d' % keys)
-    subprocess.run(['make', '-s', 'B=%s' % out, 'AUTOKEYS=%d' % keys], cwd=ROOT, check=True, capture_output=True)
+    subprocess.run(['make', '-s', 'REDUX=', 'B=%s' % out, 'AUTOKEYS=%d' % keys], cwd=ROOT, check=True, capture_output=True)
     sym = {line.split()[2][1:]: int(line.split()[1], 16) for line in (out / 'game.lbl').read_text().splitlines()}
     dump = out / 'counters.bin'
     dump.unlink(missing_ok=True)

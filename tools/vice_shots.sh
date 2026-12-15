@@ -7,7 +7,7 @@ name=$1; keys=$2; shift 2
 model=${MODEL:-c64c}
 dir=build/vice-$name
 mkdir -p "$dir"
-make -s B="$dir" AUTOKEYS="$keys" >/dev/null || exit 1
+make -s REDUX= B="$dir" AUTOKEYS="$keys" >/dev/null || exit 1
 for c in "$@"; do
   env -u DISPLAY -u WAYLAND_DISPLAY timeout 300 x64sc -default -console +saveres -sounddev dummy -warp -seed 1 +autostart-delay-random \
       -autostartprgmode 1 -model "$model" -limitcycles "$c" -exitscreenshot "$PWD/$dir/$c.png" -8 "$dir/strykers.d64" "$dir/game.prg" \

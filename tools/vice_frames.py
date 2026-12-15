@@ -32,7 +32,7 @@ out = ROOT / 'build' / ('frames-%d-%s' % (a.keys, a.model))
 shutil.rmtree(out, ignore_errors=True)
 out.mkdir(parents=True)
 build = out / 'prg'
-subprocess.run(['make', '-s', 'B=%s' % build, 'AUTOKEYS=%d' % a.keys], cwd=ROOT, check=True, capture_output=True)
+subprocess.run(['make', '-s', 'REDUX=', 'B=%s' % build, 'AUTOKEYS=%d' % a.keys], cwd=ROOT, check=True, capture_output=True)
 game = Game(build)
 mon = []
 for i in range(a.count):

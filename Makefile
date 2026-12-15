@@ -19,30 +19,31 @@ UPSTREAM   ?= ../strykers-run
 override UPSTREAM := $(call tilde,$(UPSTREAM))
 export UPSTREAM
 
+# The game is Redux (strykers-run's gameplay variations, all on). REDUX= (empty) on the command line builds the original
+# rules instead: the headless tests do that to compare with the 1986 game; it is not a release.
+REDUX ?= 1
+
 # the colour scheme the program starts with: sky and hills, C64 colour numbers (keys 1 2 3 change it)
 SKY   ?= 14
 HILLS ?= 8
 
 # make PROFILE=1 (its own directory): the border shows where the time goes
-B   ?= build/c64$(if $(filter 1,$(PROFILE)),-profile)
+B   ?= build$(if $(filter 1,$(PROFILE)),/profile)
 GEN  = $(B)/gen
 SRC := $(wildcard src/*.s hal/c64/*.s)
 PROFILE ?= 0
 comma := ,
 
-.PHONY: all test help clean zip release publish sizes redux disk
-all: $(B)/game.prg $(B)/strykers.d64
+.PHONY: all test help clean zip release publish sizes
+all: $(B)/strykers.d64
 
 help:
-	@echo "make              build/c64/game.prg and strykers.d64 (so far: running through the world)"
+	@echo "make              build/strykers.d64: the game (Redux), with the program it is made from, build/game.prg"
 	@echo "make test         the headless checks (6502 simulator, no emulator)"
-	@echo "make PROFILE=1    border timing bars, in build/c64-profile"
-	@echo "make redux        build/redux/game.prg: the Redux program (REDUX=1)"
-	@echo "make disk         build/disk/strykers.d64: Redux, the released disk (make gives the original locally)"
-	@echo "make sizes        what the packed data takes"
-	@echo "make zip          build/c64/strykers-run-c64.zip: the disk image, the PRG, a VICE run script and README.md"
+	@echo "make zip          build/strykers-run-c64.zip: the disk image, a VICE run script and README.md"
 	@printf '%b\n' "$(RELEASE_HELP)"
 	@echo "make clean        remove build/"
+	@echo "./run.sh          build it and run it in VICE"
 
 $(GEN)/world_data.s: tools/pack.py tools/bbcdata.py $(wildcard $(UPSTREAM)/src/*.6502)
 	@test -d "$(UPSTREAM)/src" || { echo "The BBC source is not at $(UPSTREAM): git clone https://github.com/kieranhj/strykers-run $(UPSTREAM)" >&2; exit 1; }
@@ -65,29 +66,16 @@ $(B)/strykers.d64: $(B)/game.prg $(GEN)/p0
 	$(RAD_D64) $@ "strykers run,01" $(B)/game.prg strykers \
 	  $(foreach s,0 1 2 3,$(GEN)/s$(s) s$(s)) $(B)/game.prg.title $(if $(REDUX),r0,t0) $(GEN)/p0 p0
 
-# Redux (the gameplay variations): the same source with REDUX=1, in its own directory (its own program on the disk)
-REDUXDIR = build/redux
-redux:
-	@$(MAKE) -s REDUX=1 B=$(REDUXDIR) $(REDUXDIR)/game.prg
-
-# the disk (what is released): Redux alone, as "strykers", with the files it loads. The original is built locally
-# (make; build/c64/strykers.d64, ./run.sh original)
-DISKDIR = build/disk
-disk: redux
-	@mkdir -p $(DISKDIR)
-	$(RAD_D64) $(DISKDIR)/strykers.d64 "strykers run,01" $(REDUXDIR)/game.prg strykers \
-	  $(foreach s,0 1 2 3,$(GEN)/s$(s) s$(s)) $(REDUXDIR)/game.prg.title r0 $(GEN)/p0 p0
-
 sizes: $(GEN)/world_data.s
 	@cat $(GEN)/pack.txt
 
-test: $(B)/game.prg
-	UPSTREAM="$(UPSTREAM)" bash tools/run_tests.sh $(B)
+test:
+	UPSTREAM="$(UPSTREAM)" bash tools/run_tests.sh
 
-ZIP := $(DISKDIR)/strykers-run-c64.zip
+ZIP := $(B)/strykers-run-c64.zip
 
-zip: disk tools/make_zip.py tools/dist_run.sh README.md
-	$(PYTHON) -I tools/make_zip.py $(DISKDIR) $(ZIP)
+zip: $(B)/strykers.d64 tools/make_zip.py tools/dist_run.sh README.md
+	$(PYTHON) -I tools/make_zip.py $(B) $(ZIP)
 
 # --- Releases: the shared rules in rad-tools/release.mk (make release, make publish TAG=vX.Y.Z; see its header) ---
 # release builds are isolated from normal builds

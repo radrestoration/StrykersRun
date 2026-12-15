@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- One build: `make` gives build/strykers.d64 (Redux), `make zip` the zip, `./run.sh` runs it. The `redux`, `disk` and `sizes`
+  targets and the `./run.sh original` and `profile` options are gone; the original's rules are built only by `make test`,
+  under build/test, for the comparison with the 1986 game.
+- Loading: a cartridge's disk routines (the Kung Fu Flash's) are kept, not replaced by the standard ones; a failed load
+  flashes the border (red: the picture's file, yellow: the other) and then the KERNAL's error number in white; the
+  loading picture stays up for at least three seconds.
 - Project set up: build, disk image, headless tests, zip and release targets.
 - Scenery and mover pictures converted and packed for the C64.
 - Column builder for the whole world, and a viewer of it.

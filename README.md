@@ -13,12 +13,12 @@ Connell's source of the BBC Master version, itself made from Level 7's annotated
 
 ## Running
 
-`./run.sh` (PAL, instant loading), `./run.sh true` (a true 1541, real loading times), `./run.sh ntsc`, `./run.sh profile`,
-`./run.sh warp`. On a real
+`./run.sh` (PAL, instant loading), `./run.sh true` (a true 1541, real loading times), `./run.sh ntsc`, `./run.sh warp`. On a real
 machine: `LOAD"STRYKERS",8,1` and `RUN`, with the disk left in the drive.
 
-**The disk is Redux**, strykers-run's gameplay variations (see *Redux* below). The original game's rules are kept as a
-local build (`make`, then `./run.sh original`) and are not on the disk.
+**The game is Redux**, strykers-run's gameplay variations (see *Redux* below), and `build/strykers.d64` is the only
+disk image. (`make test` also builds the original game's rules, to compare them with the 1986 game; that build is for
+the tests and is not a release.)
 
 **The game loads from disk as you go.** The title screen is one file and the level's scenery is in four parts. While one
 loads, the screen shows the original's loading picture (the soldier, STRYKERS RUN, Superior Software), as the BBC disc
@@ -28,7 +28,7 @@ and the title again at the end.
 
 ## The original, and Redux
 
-**The original** (built locally, not on the disk) is the 1986 game's rules, with two sets of changes to them: the BBC rebuild's own fixes of the original's
+**The original** (built only by `make test`, never released) is the 1986 game's rules, with two sets of changes to them: the BBC rebuild's own fixes of the original's
 faults (explosions and skeletons are harmless to the player, a projectile you run into is spent; strykers-run's
 BUGS.md #13), and one of mine (the stuck-inside-an-enemy bug). It runs at 25 passes a second, the speed the game was
 designed for.
@@ -60,10 +60,10 @@ with only that variation switched on, pass by pass over tens of thousands of pas
 
 Not in the C64's Redux: the BBC's CRTC trick that makes its HUD row and its sky-drawn helicopters (both BBC display
 techniques: the HUD here has its own form and the helicopters are sprites). Redux has no test-aid keys (the `:` and `/` column
-jumps and SPACE running), which the local original keeps.
+jumps and SPACE running), which the test-only original build keeps.
 
-`make disk` builds the disk (`build/disk/strykers.d64`, Redux only); `make redux` the Redux program alone. Each variation is its own
-flag, as in the BBC build (`make GP=SHIELD,TIMER`), and `make REDUX=1` turns them all on.
+Each variation is its own flag, as in the BBC build; the tests build them one at a time (`make REDUX= GP=SHIELD,TIMER`
+into their own directories) to compare each with the BBC build that has the same features on. `make` has them all on.
 
 ## The title screen
 
@@ -122,10 +122,10 @@ out beside this directory:
 
 Copy `tools.cfg.tmpl` to `tools.cfg` if cc65 is not on your path.
 
-    make          build/c64/strykers.d64 (and game.prg, which needs the disk)
+    make          build/strykers.d64: the game (Redux), the one disk image
     make test     the headless checks (no emulator)
-    make sizes    what the packed data takes
-    make zip      the disk image, run.sh and this file
+    make zip      build/strykers-run-c64.zip: the disk image, run.sh and this file
+    ./run.sh      build it and run it in VICE
     make help
 
 `make SKY=3 HILLS=4` starts with other colours. `make release` and `make publish` work as in the Codename Droid port
