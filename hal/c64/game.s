@@ -1254,8 +1254,13 @@ irq_top:
 :       stx $d001
         lda #5
         sta $d027
-        jsr sound_frame     ; there is time to spare here
-        IRQ_NEXT irq_zone1, SPLIT_1 - 3
+        lda #<irq_zone1     ; the next interrupt (or one of sprites.s's first: a craft high in the sky)
+        ldx #>irq_zone1
+        ldy #SPLIT_1 - 3
+        jsr arm_next
+        cli                 ; and the sound, which they may interrupt: there is time to spare here
+        jsr sound_frame
+        IRQ_OUT
 
 ; The first split, and then the game: a pass has the most to do, so it starts here, mid-picture, lets the later
 ; interrupts through, and is normally done by the bottom of the same frame
@@ -1300,7 +1305,11 @@ irq_blank:
 ; (the second and blank interrupts of the two-sprite-high columns come between these: sprites.s)
 irq_dyn:
         IRQ_IN
+        lda evmask          ; (it may have come in the middle of the top interrupt's sound)
+        pha
         jsr dyn_event
         jsr arm_choose
+        pla
+        sta evmask
         IRQ_OUT
 

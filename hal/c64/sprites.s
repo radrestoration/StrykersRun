@@ -31,6 +31,10 @@ SPRITE_X   = 24 + 4             ; of a mover's column at the view's left edge
 pic_at: .res 2
 dst:    .res 2
 evmask: .res 1                  ; the columns an interrupt is dealing with, a bit each (column 0 is bit 0)
+pc:     .res 1                  ; (pick: the line being tried, and when it would really come)
+peff:   .res 1
+spaced: .res 1
+y2_new: .res 1
 
 .segment "BSS"
 col_slot:   .res COLUMNS        ; the mover's slot (0: the player, when he rides), FREE
@@ -823,61 +827,116 @@ pend_line:  .res 1              ; the next fixed interrupt, while one of these m
 pend_lo:    .res 1
 pend_hi:    .res 1
 
-; the lines the character set splits use (they wait for the line before theirs): no interrupt of ours may come there
 LAST_LINE = 245                 ; no interrupt of ours after this: the bottom one is at 250
-G1_LO = SPLIT_1 - 5
-G1_HI = SPLIT_1 - 1
-G2_LO = SPLIT_2 - 5
-G2_HI = SPLIT_2 - 1
+
+; The fixed interrupts (game.s), which ours must fit round. Ours takes about two lines, so it may not start in the two lines
+; before a fixed one's (it would make that one late). One whose line comes while a fixed one is still busy (from its
+; line until it sets up the next: fx_end, measured in VICE) is done when the fixed one has finished, by arm_choose: at
+; that later line, which must still be in its range.
+.segment "RODATA"
+fx_at:      .byte TOP_LINE, SPLIT_1 - 3, SKY_LINE, SPLIT_2 - 3, MUX_LINE, BLANK_LINE
+fx_end:     .byte TOP_LINE + 3, SPLIT_1 + 1, SKY_LINE + 1, SPLIT_2 + 1, MUX_LINE + 4, BLANK_LINE + 4
+FIXED = 6
 
 .segment "CODE"
-; the first line from pl to ph that is not at a split (the last, if all are)
+.segment "CODE"
+; a line from pl to ph for one of our interrupts: not in the two lines before a fixed one's, and coming (after any fixed
+; one that is busy then) no later than ph; with spaced, also at least three lines from those already made, so that each
+; has its own interrupt. Carry clear: A = the line; set: none
 .proc pick
         lda pl
-@t:     cmp #G1_LO
-        bcc @ok
-        cmp #G1_HI + 1
-        bcc @bad
-        cmp #G2_LO
-        bcc @ok
-        cmp #G2_HI + 1
-        bcs @ok
-@bad:   cmp ph
-        bcs @ok
-        clc
+        sta pc
+@try:   lda ph
+        cmp pc
+        bcc @none
+        lda pc
+        sta peff
+        ldy #FIXED - 1
+@fx:    lda fx_at,y
+        sec
+        sbc pc                  ; the fixed line - ours
+        beq @busy
+        bcc @after
+        cmp #3
+        bcc @bad                ; one or two lines before it
+        bcs @nfx
+@after: lda pc                  ; after the fixed line: while it is busy, done at its end
+        cmp fx_end,y
+        bcs @nfx
+@busy:  lda fx_end,y
+        sta peff
+@nfx:   dey
+        bpl @fx
+        lda ph
+        cmp peff
+        bcc @bad                ; too late then
+        lda spaced
+        beq @ok
+        ldy new_n
+@near:  dey
+        bmi @ok
+        lda nl,y
+        sec
+        sbc peff
+        bcs :+
+        eor #$ff                ; (|difference|: carry is clear)
         adc #1
-        jmp @t
-@ok:    rts
+:       cmp #3
+        bcc @bad
+        bcs @near
+@ok:    lda pc
+        clc
+        rts
+@bad:   inc pc
+        bne @try
+@none:  sec
+        rts
 .endproc
 
-; A = line, Y = kind, X = the column: add it, or the column to the one at that line
-.proc ev_add
-        sta ev_l
-        sty ev_k
+; X = the column, ev_k = the kind, pl to ph its lines: join an interrupt of that kind already in those lines, or make one
+; (carry set: no room)
+.proc ev_place
         ldy new_n
-@find:  dey
+@join:  dey
         bmi @new
-        lda nl,y
-        cmp ev_l
-        bne @find
         lda nt,y
         cmp ev_k
-        bne @find
+        bne @join
+        lda nl,y
+        cmp pl
+        bcc @join
+        lda ph
+        cmp nl,y
+        bcc @join
         lda nm,y
         ora col_bit,x
         sta nm,y
+        clc
         rts
-@new:   ldy new_n
-        cpy #8
+@new:   lda new_n
+        cmp #8
         bcs @full
-        lda ev_l
+        lda #1
+        sta spaced
+        jsr pick
+        bcc @add
+        lda #0
+        sta spaced
+        jsr pick
+        bcs @full
+@add:   cmp #LAST_LINE
+        bcs @full
+        ldy new_n
         sta nl,y
         lda ev_k
         sta nt,y
         lda col_bit,x
         sta nm,y
         inc new_n
-@full:  rts
+        clc
+        rts
+@full:  sec
+        rts
 .endproc
 
 ; X = a column that is two sprites high, y1 = its first sprite's y
@@ -888,18 +947,16 @@ G2_HI = SPLIT_2 - 1
         clc
         adc #21
         bcs @none               ; (too low on the screen)
-        sta @y2 + 1
+        sta y2_new
         lda y1
-        clc
         adc #14                 ; the handover: while the first sprite shows its rows 14-20
         sta pl
         adc #6
         sta ph
-        jsr pick
-        cmp #LAST_LINE
+        lda #0
+        sta ev_k
+        jsr ev_place
         bcs @none
-        ldy #0
-        jsr ev_add
         lda y1                  ; the blank: after the second sprite's last row and before its rows 14-20
         clc
         adc col_tall,x
@@ -910,12 +967,11 @@ G2_HI = SPLIT_2 - 1
         adc #34
         bcs @none
         sta ph
-        jsr pick
-        cmp #LAST_LINE
+        lda #1
+        sta ev_k
+        jsr ev_place
         bcs @none
-        ldy #1
-        jsr ev_add
-@y2:    lda #0
+        lda y2_new
         sta col_y2,x
         lda col_bit,x
         eor #$ff
@@ -994,18 +1050,20 @@ arm_next:
 arm_choose:
 @look:  ldx dyn_i
         lda dyn_line,x
-        sec
-        sbc $d012               ; too near, or past: not this frame
-        bcc @skip
-        cmp #3
-        bcs @far
-@skip:  cpx #8
-        bcs @far
-        inc dyn_i
-        bne @look
-@far:   lda dyn_line,x
         cmp pend_line
-        bcs @fixed
+        bcs @fixed              ; the fixed one first (and the list's end, $ff)
+        sec
+        sbc $d012
+        bcc @now                ; its line has passed (a fixed one was busy then): now
+        cmp #2
+        bcs @arm
+@now:   lda evmask              ; (this may be in the middle of a fixed interrupt's work)
+        pha
+        jsr dyn_event
+        pla
+        sta evmask
+        jmp @look
+@arm:   lda dyn_line,x
         sta $d012
         lda #<irq_dyn
         sta $fffe
@@ -1014,8 +1072,17 @@ arm_choose:
         asl $d019
         rts
 @fixed: lda pend_line
+        sec
+        sbc $d012
+        beq @late
+        bcs @on
+@late:  ldx $d012               ; (one of ours ran into its line, which pick should prevent): as soon as can be
+        inx
+        stx $d012
+        jmp @vec
+@on:    lda pend_line
         sta $d012
-        lda pend_lo
+@vec:   lda pend_lo
         sta $fffe
         lda pend_hi
         sta $ffff

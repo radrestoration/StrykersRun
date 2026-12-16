@@ -46,6 +46,21 @@ SPR_BLANK = 0x20 + 6 * 4
 spl = {'two': 0, 'late': 0}
 
 
+FIXED_AT = (59, 155 - 3, 167, 195 - 3, 209, 226)        # sprites.s fx_at and fx_end: the fixed interrupts, and the
+FIXED_END = (59 + 3, 155 + 1, 167 + 1, 195 + 1, 209 + 4, 226 + 4)   # line each one is busy until
+
+
+def effect(line, what):
+    """The line from which one of our interrupts at line takes effect: not in the two lines before a fixed one's, and
+    while a fixed one is busy, at its end."""
+    eff = line
+    for at, end in zip(FIXED_AT, FIXED_END):
+        assert not at - 2 <= line <= at - 1, '%s: an interrupt just before a fixed one, line %d' % (what, line)
+        if at <= line < end:
+            eff = max(eff, end)
+    return eff
+
+
 def seen_lines(what, slot, c, y1, block, rows, two):
     """What the VIC-II would show of column c in each raster line, with the registers as left and the interrupts that
     change them (the fixed ones, and the list sym['dyn_*']): the picture's rows, one after the other, and nothing else."""
@@ -61,13 +76,11 @@ def seen_lines(what, slot, c, y1, block, rows, two):
     events.sort()
     if two:
         assert [k for _, k in events] == [0, 1], '%s: column %d has events %s' % (what, c, events)
-        (h, _), (b, _) = events
+        (h, _), (b, _) = events = [(effect(line, what), k) for line, k in events]
         assert y1 + 14 <= h <= y1 + 20, '%s: handover at %d, first sprite at %d' % (what, h, y1)
         assert y1 + 32 - 21 + 0 <= b or True
         assert mem[sym['col_tall'] + c] <= b - y1 <= 34, '%s: blank at %d (first sprite at %d, %d rows)' % (
             what, b, y1, mem[sym['col_tall'] + c])
-        for line in (h, b):
-            assert not (155 - 5 <= line <= 155 - 1 or 195 - 5 <= line <= 195 - 1), '%s: an interrupt at a split, line %d' % (what, line)
     y, pointer = y1, mem[0xc3fa + c]
     low = mem[sym['low_ptr'] + c]
     y2 = mem[sym['col_y2'] + c]
@@ -167,6 +180,13 @@ game.call('show')
 keys, held, most, checks, cycles = RIGHT, 0, 0, 0, []
 
 
+def place():
+    """sprites_place, as the bottom interrupt calls it: after the top interrupt's mark is cleared (the next frame's list
+    of interrupt lines may still be put in)"""
+    mem[sym['top_done']] = 0
+    game.call('sprites_place')
+
+
 def one_pass(keys):
     mem[sym['keys']] = keys
     mem[sym['lives']] = 9
@@ -175,7 +195,7 @@ def one_pass(keys):
         game.call('show')
     game.call('sprites_prepare')
     game.call('get_ready')
-    game.call('sprites_place')
+    place()
 
 
 def board_each():
@@ -189,7 +209,7 @@ def board_each():
         mem[sym['player_x']], mem[sym['player_x'] + 1] = view + 38 & 255, view + 38 >> 8
         game.call('player_slot')
         game.call('redraw')
-        game.call('sprites_place')
+        place()
         for enter in (64, 0, 64, 0, 64, 0):
             if not mem[sym['player_type']]:
                 one_pass(enter)
@@ -220,7 +240,7 @@ for n in range(passes):
         game.call('show')
     cycles.append(game.call('sprites_prepare'))
     game.call('get_ready')
-    game.call('sprites_place')
+    place()
     for slot in range(1, 24):
         if mem[sym['movers_x_hi'] + slot] != 0xff:
             seen.add(mem[sym['movers_type'] + slot] & 127)
