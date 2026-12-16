@@ -1063,30 +1063,31 @@ arm_choose:
         pla
         sta evmask
         jmp @look
-@arm:   lda dyn_line,x
+@arm:   asl $d019               ; (first: acknowledged after the line was set, its interrupt was lost if that line had
+        lda dyn_line,x          ; come meanwhile, and nothing came until it did again a frame later)
         sta $d012
         lda #<irq_dyn
         sta $fffe
         lda #>irq_dyn
         sta $ffff
-        asl $d019
         rts
 @fixed: lda pend_line
         sec
         sbc $d012
         beq @late
         bcs @on
-@late:  ldx $d012               ; (one of ours ran into its line, which pick should prevent): as soon as can be
+@late:  asl $d019
+        ldx $d012               ; (one of ours ran into its line, which pick should prevent): as soon as can be
         inx
         stx $d012
         jmp @vec
-@on:    lda pend_line
+@on:    asl $d019
+        lda pend_line
         sta $d012
 @vec:   lda pend_lo
         sta $fffe
         lda pend_hi
         sta $ffff
-        asl $d019
         rts
 
 ; the second sprites of the columns in evmask: Y and picture

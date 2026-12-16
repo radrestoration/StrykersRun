@@ -89,6 +89,8 @@ K_ON    = 128
 .segment "ZEROPAGE"
 view:     .res 2
 newview:  .res 2
+pass_due: .res 1            ; a pass waits for the colour copy it came in the middle of (irq_zone1). (Here: the
+                            ; variables have no byte left)
 
 .segment "BSS"
 sky_col:  .res 1
@@ -290,6 +292,7 @@ game_init:
         sta restart
         sta stalls
         sta pass_busy
+        sta pass_due
         sta in_show
         sta shown_screen
         sta paused
@@ -501,11 +504,19 @@ ask_show:
 ; again while the colours are being copied (they can take longer than the border), and that must not be lost. Not
 ; while another show is still copying: it stays asked for
 show:
+        jsr show_regs
+        bne show_colours
+        rts
+
+; the first part of show: the screen, its scroll and the player. A = 0 (Z set) if another show is still copying (then
+; nothing is done and show_colours must not be called); otherwise the colours are left to show_colours
+show_regs:
         php
         sei
         lda in_show
         beq :+
         plp
+        lda #0
         rts
 :       inc in_show
         lda show_screen
@@ -524,6 +535,11 @@ show:
         plp
         jsr set_zone0
         jsr set_player
+        lda #1
+        rts
+
+; the second part: the colours, if the new screen's differ
+show_colours:
         lda colour_now
         beq @done
         BORDER 5
@@ -1175,14 +1191,19 @@ d018_2: .byte $0c, $1c
         jsr arm_next        ; (or an interrupt of sprites.s's list first)
         IRQ_OUT
 .endmacro
-; wait for the line before `line`, then to its right hand end, and change the character set there
+; wait for the line before `line`, then to its right hand end, and change the character set there. If the interrupt
+; came late (another one was busy) and that line has begun or passed, change it now: waiting for the line to come round
+; again held every interrupt off for a whole frame, and the next picture's top had this set and the hills colour
 .macro CHARSET_AT line, table
         ldx shown_screen
         ldy table,x
+        lda $d012
+        cmp #line - 1
+        bcs :++
         lda #line - 1
 :       cmp $d012
         bne :-
-        ldx #10
+:       ldx #10
 :       dex
         bne :-
         sty $d018
@@ -1227,10 +1248,25 @@ irq_bottom:
         inc t_bot + 1
 @shown:
 .endif
-        jsr show
-        jmp @placed
+        jsr show_regs       ; the new screen, then the sprites, and only then its colours: the copy can run past the
+        bne :+              ; top of the picture, and sprites set up after it came too late to be drawn (a craft in
+        jsr set_zone0       ; the air vanished for the frame each time the view moved on). If another show is still
+        lda #0              ; copying, this one waits a frame and the picture is set up as it was
+:       pha
+        jsr sprites_place
+        pla
+        beq @out
+        jsr show_colours
+        lda pass_due        ; the pass that came while the copy was going on, now that it is done
+        beq @out
+        lda #0
+        sta pass_due
+        inc pass_busy
+        jsr tick
+        sei
+        dec pass_busy
+@out:   IRQ_OUT
 @none:  jsr set_zone0
-@placed:
         jsr sprites_place   ; every frame: the second sprites' registers were changed last time
         IRQ_OUT
 
@@ -1279,6 +1315,10 @@ irq_zone1:
         inc t_missed + 1
 .endif
 @out:   IRQ_OUT
+:       lda in_show         ; under a colour copy (the bottom interrupt's): the pass would hold up the rest of it
+        beq :+              ; past the next picture's bottom, and that picture missed its set-up. The bottom
+        inc pass_due        ; interrupt starts it as soon as the copy is done
+        IRQ_OUT
 :       inc pass_busy
         cli
         jsr tick

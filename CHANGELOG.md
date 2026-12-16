@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: helicopters and the air bike vanishing for a frame each time the view moved on (their sprites were set up
+  after the colour copy, too late), and whole frames with the sky in the hills' colour while a craft flew low (a lost
+  raster interrupt, and a game pass holding up a colour copy past the next picture's set-up).
 - One build: `make` gives build/strykers.d64 (Redux), `make zip` the zip, `./run.sh` runs it. The `redux`, `disk` and `sizes`
   targets and the `./run.sh original` and `profile` options are gone; the original's rules are built only by `make test`,
   under build/test, for the comparison with the 1986 game.
