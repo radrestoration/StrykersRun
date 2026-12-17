@@ -45,6 +45,9 @@ machine: `LOAD"STRYKERS",8,1` and `RUN`, with the disk left in the drive.
 disk image. (`make test` also builds the original game's rules, to compare them with the 1986 game; that build is for
 the tests and is not a release.)
 
+**If a load fails** the border flashes: red for the loading picture's file, yellow for the one after it, then white once for each
+unit of the KERNAL's error number (4: file not found, 5: device not present), and it tries again.
+
 **The game loads from disk as you go.** The title screen is one file and the level's scenery is in four parts. While one
 loads, the screen shows the original's loading picture (the soldier, STRYKERS RUN, Superior Software), as the BBC disc
 does; the loading uses the system's own disk routines: **about 25 seconds** for a part of the level on a 1541 in VICE,
@@ -241,8 +244,8 @@ of frames and compares each, outside the rows where figures stand, with what the
 - Some walking frames of the soldiers are wider than a sprite and lose a few pixels, at most 10.
 - Movers, craft and projectiles share six sprite columns. In busy places there are not enough, and something is not
   seen for a while (it still acts and hits): 0.75% to 2% of the moments checked in simulation with random play.
-- Helicopters and aircraft are squeezed to 21 pixel rows, the height of one C64 sprite, and show two stages of their
-  turning rather than all. The tank is full height.
+- Helicopters and aircraft show two stages of their turning rather than all. They are full height: in the air a second
+  sprite is handed over to by a raster interrupt of its own (`hal/c64/sprites.s`).
 - Bullets and grenades are yellow and white, not red, to show against the hills.
 - Kept from the original, oddities and all: an enemy walking left on screen turns back early.
 - Changed: a projectile you run into is spent (on the BBC it flew on and hit you again).
