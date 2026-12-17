@@ -27,11 +27,11 @@ Like many BBC Micro games, this software is considered abandonware, and the copy
 
 This work was based upon the BBC Master source here:
 
-https://github.com/kieranhj/strykers-run
+(https://github.com/kieranhj/strykers-run)
 
 and Level 7's disassembly of the original:
 
-https://www.level7.org.uk
+(https://www.level7.org.uk)
 
 ## Download
 
