@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0
+## v1.0.0
 
 First release: Stryker's Run for the Commodore 64, on one disk image (`strykers.d64`) with the Redux gameplay
 variations (shield, lives, timer, game rules, run, jump, fire, armour, HUD, dithered hills), a define-controls screen,
