@@ -48,6 +48,9 @@ col_dy:     .res COLUMNS        ; rows its picture was shifted up by when it was
 col_high:   .res COLUMNS        ; non-zero: one sprite at its own height, its y = col_top - the mover's y
 col_top:    .res COLUMNS
 col_y2:     .res COLUMNS        ; the second sprite's y this frame (0: none)
+col_key_o:  .res COLUMNS        ; what the other pair of blocks holds (the rotor's other picture, one pass old), if it is still there
+col_dy_o:   .res COLUMNS
+col_high_o: .res COLUMNS
 col_two:    .res COLUMNS        ; non-zero: in the air, taller than a sprite: two parts, handed over by an interrupt of its own
 col_tall:   .res COLUMNS        ; its rows (those of a two-part picture)
 want_two:   .res 1
@@ -298,6 +301,7 @@ slots:  ldx sslot               ; most slots are empty: past those quickly
         bpl @taken
         lda #$ff
         sta col_key,x
+        sta col_key_o,x
         lda part
         sta col_part,x
         php
@@ -332,10 +336,20 @@ redo:   ldx #0
         lda col_high,x
         cmp want_high
         beq @nx
-@make:
-        stx column
-        jsr make_blocks
-        ldx column
+@make:  stx column
+        lda col_key_o,x         ; the other pair of blocks has it already (a rotor turns back and forth: the picture
+        cmp want_key            ; wanted now is the one that was shown two passes ago): only change over
+        bne @draw
+        lda col_dy_o,x
+        cmp want_dy
+        bne @draw
+        lda col_high_o,x
+        cmp want_high
+        bne @draw
+        jsr change_over
+        jmp @made
+@draw:  jsr make_blocks
+@made:  ldx column
 @nx:    inx
         cpx #COLUMNS
         bne @mine
@@ -494,9 +508,8 @@ done:
 .endmacro
 
 ; put want_pic, facing as want_key says, into column's spare blocks, then make them current
-.proc make_blocks
-        jsr spare_blocks        ; dst
-        jsr clear_pair
+; the column's place and colour for want_key's picture (pic_at), and part, mirrored
+.proc set_header
         ldx column
         lda want_key
         and #$80
@@ -516,6 +529,13 @@ done:
         ldy #3
         lda (pic_at),y
         sta col_colour,x
+        rts
+.endproc
+
+.proc make_blocks
+        jsr set_header
+        jsr spare_blocks        ; dst
+        jsr clear_pair
         ; mirrored, the columns change places
         lda mirrored
         beq @pieces
@@ -633,6 +653,12 @@ mb_show:  ldx column
         php
         sei
         sta col_buf,x
+        lda col_key,x           ; (what they held stays in the other pair, for the picture that comes back)
+        sta col_key_o,x
+        lda col_dy,x
+        sta col_dy_o,x
+        lda col_high,x
+        sta col_high_o,x
         lda want_key
         sta col_key,x
         lda want_dy
@@ -658,6 +684,12 @@ mb_show:  ldx column
         lda figure_hi,x
         sta pic_at + 1
         rts
+.endproc
+
+; the other pair of blocks already has the picture: show those
+.proc change_over
+        jsr set_header
+        jmp make_blocks::mb_show
 .endproc
 
 ; ---- in the interrupt, below the figures: set up sprites 2-7 for the next frame

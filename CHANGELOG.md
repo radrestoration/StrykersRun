@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Craft at their full BBC height (28 rows, not squashed to a sprite's 21): parked, they use the soldiers' two-sprite
+  stacking; in the air, a second sprite is handed over by a raster interrupt at a line of the craft's own (sprites.s,
+  made each frame and avoiding the character-set splits). A rotor's two pictures share one stored body; some
+  pictures live in free RAM beside the sprite blocks (copied there at the start).
+- A column keeps the picture it had two passes ago in its other pair of blocks, so a rotor turning back and forth costs a
+  change-over, not a redraw: two helicopters in view took 18,000 cycles a pass, now 5,500 (the judder and the bombs not
+  drawn when helicopters flew with you came from the main loop running out of time).
 - Fixed: helicopters and the air bike vanishing for a frame each time the view moved on (their sprites were set up
   after the colour copy, too late), and whole frames with the sky in the hills' colour while a craft flew low (a lost
   raster interrupt, and a game pass holding up a colour copy past the next picture's set-up).

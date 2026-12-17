@@ -154,7 +154,7 @@ shown_screen: .res 1      ; the screen on display now (show_screen: the one want
 .endmacro
 
 .import __RODATA_LOAD__, __RODATA_SIZE__, __TABLES_RUN__, __XPICS_LOAD__, __XPICS_RUN__, __XPICS_SIZE__, __XPICS2_LOAD__, __XPICS2_RUN__, __XPICS2_SIZE__
-        .assert __RODATA_LOAD__ + __RODATA_SIZE__ <= $7880, lderror, "the program runs into the variables"
+        .assert __RODATA_LOAD__ + __RODATA_SIZE__ <= $7860, lderror, "the program runs into the variables"
         .assert __RODATA_LOAD__ + __RODATA_SIZE__ + __XPICS_SIZE__ + __XPICS2_SIZE__ + PLAYER_BLOCKS * 64 <= $a800, lderror, "the program file is too long"
         .assert SECTION_BUF + SECTION_SIZE <= __TABLES_RUN__, lderror, "the section buffer runs into the work tables"
 .import __BSS_RUN__, __BSS_SIZE__
