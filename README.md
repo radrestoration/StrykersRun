@@ -1,15 +1,40 @@
 # Stryker's Run for the Commodore 64
 
-A C64 port, in progress, of **Stryker's Run** (Superior Software, 1986, by Chris Roberts and Philip Meller, graphics
+A Commodore 64 port of **Stryker's Run** (Superior Software, 1986, by Chris Roberts and Philip Meller, graphics
 Nick Elms, music Martin Galway) for the BBC Micro.
 
 **The game is playable from title screen to either ending**, with Martin Galway's music and the sound effects: running,
 jumping, crouching, your rifle and grenades, enemy and allied fire, enemy flyers, the helicopters, aircraft and tank
 you can climb into, your lives and score, high scores, game over and the headquarters.
 
-The data and, later, the rules come from [kieranhj/strykers-run](https://github.com/kieranhj/strykers-run), Kieran
+The data and the rules come from [kieranhj/strykers-run](https://github.com/kieranhj/strykers-run), Kieran
 Connell's source of the BBC Master version, itself made from Level 7's annotated disassembly
 ([level7.org.uk](https://www.level7.org.uk)).
+
+This is an AI port using Claude by Rad Restoration - contact@radrestoration.com.
+
+<p align="center">
+  <img src="screenshots/title.png" alt="The title screen" width="30%">
+  <img src="screenshots/play1.png" alt="Game play: the Redux HUD, shield and soldiers" width="30%">
+  <img src="screenshots/play2.png" alt="Game play: a helicopter to climb into" width="30%">
+</p>
+
+## Copyright and Ownership
+
+Like many BBC Micro games, this software is considered abandonware, and the copyright status is unclear.
+
+This work was based upon the BBC Master source here:
+
+https://github.com/kieranhj/strykers-run
+
+and Level 7's disassembly of the original:
+
+https://www.level7.org.uk
+
+## Download
+
+`make zip` builds the release zip (see Building). Published releases are available on
+[GitHub Releases](https://github.com/radrestoration/StrykersRun/releases).
 
 ## Running
 
